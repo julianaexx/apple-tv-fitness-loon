@@ -24,6 +24,12 @@ F1_CANDIDATE_URL = (
     "8de18fba5ae600a458aac6a34c930538eb9e4955/scripts/" + F1_CANDIDATE_RUNTIME
 )
 F1_RUNTIME_URL = F1_CANDIDATE_URL
+UTS_RUNTIME = "apple-tv-subtitle-entry.js"
+UTS_RUNTIME_URL = (
+    "https://cdn.jsdelivr.net/gh/julianaexx/apple-tv-fitness-loon@"
+    "c4e0359dc1ec6e5bfeb57e2c37758c706e2841bc/scripts/" + UTS_RUNTIME
+)
+UTS_PATTERN = r"^https:\/\/uts-api\.itunes\.apple\.com\/uts\/(?:v1|v2|v3)\/(?:sporting-events|movies)\/"
 UTS_TAG = "AppleTV.Movie.SafeBridgeFull.UTS.response"
 # These upstream files have historically returned CDN errors during validation.
 # Keep their immutable Raw GitHub URLs; use jsDelivr for the remaining scripts so
@@ -161,6 +167,12 @@ def generate(runtime_url: str | None = F1_RUNTIME_URL) -> tuple[dict[str, str], 
     runtime = decoder + "\n" + template.replace(
         placeholder, json.dumps(catalog, ensure_ascii=True, separators=(",", ":"))
     )
+    entry_template = (ROOT / "tools/uts_entry.js").read_text(encoding="utf-8")
+    if entry_template.count(placeholder) != 1:
+        raise ValueError("expected one metadata entry catalog placeholder")
+    entry_runtime = entry_template.replace(
+        placeholder, json.dumps(catalog, ensure_ascii=True, separators=(",", ":"))
+    )
     args = ",argument={deepseek_key,deepseek_model,deepseek_wait},enable=true"
 
     lines = [
@@ -177,7 +189,7 @@ def generate(runtime_url: str | None = F1_RUNTIME_URL) -> tuple[dict[str, str], 
         'deepseek_wait = input,8,type=number,tag=翻译等待秒数,desc=范围 2 至 15 秒',
         "",
         "[Script]",
-        f"http-response {response.options['pattern']} script-path={F1_BASELINE_URL},"
+        f"http-response {UTS_PATTERN} script-path={UTS_RUNTIME_URL},"
         f"requires-body=true,max-size={response.options['max-size']},timeout=2,tag=AppleTV.Subtitles.UTS{args}",
         r"http-request ^https:\/\/hls-amt\.itunes\.apple\.com\/__loon_f1_cc\/v4\/[a-f0-9]{1,8}\/(?:master\.m3u8|index\.m3u8|seg-\d{1,5}\.vtt)$ "
         f"script-path={script_path},timeout=20,tag=F1.DeepSeek.Subtitles{args}",
@@ -193,6 +205,7 @@ def generate(runtime_url: str | None = F1_RUNTIME_URL) -> tuple[dict[str, str], 
     candidate_runtime = decoder + "\n" + (ROOT / "tools/f1_deepseek_candidate.js").read_text(encoding="utf-8")
     return {
         F1_PLUGIN: plugin, F1_RUNTIME: runtime, F1_CANDIDATE_RUNTIME: candidate_runtime,
+        UTS_RUNTIME: entry_runtime,
     }, len(request_rules)
 
 
@@ -201,7 +214,7 @@ def main() -> int:
     parser.add_argument("--check", action="store_true", help="verify generated files without writing")
     parser.add_argument("--output-dir", type=Path, default=ROOT, help="root for generated loon/ and scripts/ files")
     runtime = parser.add_mutually_exclusive_group()
-    runtime.add_argument("--runtime-url", default=F1_RUNTIME_URL, help="HTTPS URL for F1 requests; UTS stays pinned to 4.8")
+    runtime.add_argument("--runtime-url", default=F1_RUNTIME_URL, help="HTTPS URL for F1 requests; metadata entry stays pinned")
     runtime.add_argument("--local-runtime", dest="runtime_url", action="store_const", const=None,
                          help="reference a locally installed F1 runtime")
     args = parser.parse_args()

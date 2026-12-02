@@ -18,11 +18,16 @@ const stableSource = execFileSync('git', ['show', stableRevision + ':scripts/app
   {cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8'});
 assert.equal(readFileSync(new URL('../scripts/apple-f1-deepseek-vod.js', import.meta.url), 'utf8'), stableSource);
 const runtimes = new Map([[stableUrl, new vm.Script(stableSource)]]);
+const entryRule = rules.find(rule => rule.type === 'http-response');
+const entrySource = readFileSync(new URL('../scripts/apple-tv-subtitle-entry.js', import.meta.url), 'utf8');
+assert.ok(entryRule.script.endsWith('/scripts/apple-tv-subtitle-entry.js'));
+assert.doesNotMatch(entrySource, /\$httpClient|F1Captions|chat\/completions/);
+runtimes.set(entryRule.script, new vm.Script(entrySource));
 const candidate = rules.find(rule => rule.type === 'http-request').script !== stableUrl;
 if (candidate) {
   const requestRule = rules.find(rule => rule.type === 'http-request');
   const candidateSource = readFileSync(new URL('../scripts/apple-f1-deepseek-vod-candidate.js', import.meta.url), 'utf8');
-  assert.equal(rules.find(rule => rule.type === 'http-response').script, stableUrl);
+  assert.notEqual(entryRule.script, requestRule.script);
   assert.notEqual(requestRule.script, stableUrl);
   assert.doesNotMatch(candidateSource, /registerUTS|staticSource|uts-api/);
   runtimes.set(requestRule.script, new vm.Script(candidateSource));
@@ -41,6 +46,7 @@ let apiCalls = 0;
 function run(url, {body, responseStatus = 200, key = 'sk-test-only', api = 'ok', delayedSource, requested = [], logs = [], elapsedByUrl = {}, reply,
   original = ['Box this lap.'], chinese = ['这圈进站。']} = {}) {
   const rule = rules.find(rule => rule.type === (body === undefined ? 'http-request' : 'http-response') && rule.pattern.test(url));
+  if (!rule && body !== undefined) return {};
   assert.ok(rule, url);
   const runtime = runtimes.get(rule.script);
   assert.ok(runtime, 'No offline fixture for pinned runtime ' + rule.script);
@@ -102,15 +108,28 @@ function entry(hlsUrl, title, airingType = 'OnDemand', leagueShortName = 'F1') {
   return {canonicalMetadata: {leagueShortName, title}, airingType, assets: {hlsUrl, fpsKeyServerUrl: license}};
 }
 
-for (const route of ['user/settings', 'shelves/player-tabs/uts.col.PlayerTabUpNext', 'view/home']) {
+for (const route of ['user/settings', 'shelves/player-tabs/uts.col.PlayerTabUpNext', 'view/home', 'canvases/home', 'configurations', 'view/product/example']) {
   const target = 'https://uts-api.itunes.apple.com/uts/v3/' + route;
+  assert.ok(!rules.some(rule => rule.pattern.test(target)), 'page endpoints must bypass the script entirely');
   const requested = [], logs = [], before = apiCalls;
   assert.deepEqual(run(target, {body: JSON.stringify({data: {settings: {}, items: []}}), requested, logs}), {});
   assert.deepEqual(run(target, {body: '<html>Unavailable</html>', responseStatus: 503}), {});
   assert.deepEqual(run(target, {body: '{broken-json'}), {});
   assert.deepEqual(requested, []);
   assert.equal(apiCalls, before, 'UTS page responses must never call the translation service');
-  assert.equal(logs.length, 0, 'the original UTS handler must remain in use');
+  assert.equal(logs.length, 0, 'page endpoints must not execute a script');
+}
+for (const version of ['v1', 'v2', 'v3']) {
+  for (const route of ['user/settings', 'shelves/home', 'view/home']) {
+    assert.ok(!entryRule.pattern.test('https://uts-api.itunes.apple.com/uts/' + version + '/' + route));
+  }
+}
+for (const route of ['sporting-events/example', 'movies/example']) {
+  const target = 'https://uts-api.itunes.apple.com/uts/v3/' + route;
+  assert.ok(entryRule.pattern.test(target));
+  assert.deepEqual(run(target, {body: '{broken-json'}), {});
+  assert.deepEqual(run(target, {body: '{"data":{}}'}), {});
+  assert.deepEqual(run(target, {body: '<html>Unavailable</html>', responseStatus: 503}), {});
 }
 
 const replay = 'https://play.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/subscription/playlist.m3u8';

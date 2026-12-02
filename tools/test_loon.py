@@ -26,7 +26,7 @@ class LoonGenerationTests(unittest.TestCase):
         self.assertEqual(len(lines), len(requests))
         self.assertEqual(self.plugin.count("http-response "), 1)
         self.assertEqual(self.plugin.count(f"script-path={script_path},"), 1)
-        self.assertEqual(self.plugin.count(f"script-path={generator.F1_BASELINE_URL},"), 1)
+        self.assertEqual(self.plugin.count(f"script-path={generator.UTS_RUNTIME_URL},"), 1)
         self.assertNotIn("%APPEND%", self.plugin)
         for marker in ("dts-s08", "__apple_series", "AppleTV.Series", "drive-to-survive"):
             self.assertNotIn(marker, self.plugin + self.outputs[generator.F1_RUNTIME])
@@ -55,7 +55,7 @@ class LoonGenerationTests(unittest.TestCase):
 
     def test_candidate_only_replaces_the_f1_request_runtime(self):
         candidate = generator.generate(generator.F1_CANDIDATE_URL)[0][generator.F1_PLUGIN]
-        self.assertEqual(candidate.count("script-path=" + generator.F1_BASELINE_URL + ","), 1)
+        self.assertEqual(candidate.count("script-path=" + generator.UTS_RUNTIME_URL + ","), 1)
         self.assertEqual(candidate.count("script-path=" + generator.F1_CANDIDATE_URL + ","), 1)
         self.assertEqual(candidate.replace(generator.F1_CANDIDATE_URL, generator.F1_BASELINE_URL).splitlines()[1:],
                          self.plugin.replace(generator.F1_RUNTIME_URL, generator.F1_BASELINE_URL).splitlines()[1:])
@@ -66,7 +66,7 @@ class LoonGenerationTests(unittest.TestCase):
         outputs, _ = generator.generate(custom)
         response = next(line for line in outputs[generator.F1_PLUGIN].splitlines()
                         if line.startswith("http-response "))
-        self.assertIn("script-path=" + generator.F1_BASELINE_URL + ",", response)
+        self.assertIn("script-path=" + generator.UTS_RUNTIME_URL + ",", response)
         self.assertNotIn(custom, response)
         with self.assertRaises(ValueError):
             generator.generate(custom + "?key=secret")
@@ -76,7 +76,7 @@ class LoonGenerationTests(unittest.TestCase):
         outputs, _ = generator.generate(url)
         plugin = outputs[generator.F1_PLUGIN]
         self.assertEqual(plugin.count(f"script-path={url},"), 1)
-        self.assertIn(f"script-path={generator.F1_BASELINE_URL},", plugin)
+        self.assertIn(f"script-path={generator.UTS_RUNTIME_URL},", plugin)
         self.assertNotIn(f"script-path={generator.F1_RUNTIME},", plugin)
         self.assertEqual(outputs[generator.F1_RUNTIME], self.outputs[generator.F1_RUNTIME])
         local_outputs, _ = generator.generate(None)
