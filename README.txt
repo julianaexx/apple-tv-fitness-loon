@@ -10,12 +10,10 @@ https://raw.githubusercontent.com/julianaexx/apple-tv-fitness-loon/main/loon/app
 在插件参数中填写自己的 DeepSeek API Key，密钥仅保存在本机。
 如果原来已启用旧版的同类插件，请关闭对应旧版以免规则重复命中。
 
-F1 使用 v4.12 播放脚本。正赛有现成中文字幕时优先使用。
-字幕资源依据 Apple 主列表建立映射，支持缺少精简版元数据的独立英文字幕资源。
-英文字幕入口缺少资源 ID 时，从字幕子列表的首个英文 VTT 分片确定并核对后续分片。
-诊断日志包含 UTS 入口、密钥配置状态、F1 识别数量、入口改写数量和英文字幕地址摘要。
-地址摘要记录域名、路径类型、参数名称和数字资源 ID，省略签名参数值及鉴权头。
-实际设备播放状态需要结合 Loon 日志核对。
+主订阅已回退到原始 v4.8 脚本，下载地址保持主订阅链接。
+回退用于撤销后续更新。当前部分回放的 subtitle-id 校验错误仍待适配。
+如果 Apple TV 内容无法加载，请先关闭此插件，重新打开 Apple TV 确认恢复加载。
+主订阅后续更新的设备播放效果仍需实际验证。
 
 此前用户确认可用的 v4.8 回退测试版
 https://raw.githubusercontent.com/julianaexx/apple-tv-fitness-loon/main/loon/apple-video-subtitles-f1-vod-test.plugin

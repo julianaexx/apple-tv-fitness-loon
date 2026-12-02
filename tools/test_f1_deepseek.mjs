@@ -78,16 +78,6 @@ function entry(hlsUrl, title, airingType = 'OnDemand', leagueShortName = 'F1') {
   return {canonicalMetadata: {leagueShortName, title}, airingType, assets: {hlsUrl, fpsKeyServerUrl: license}};
 }
 
-const missingKeyLogs = [];
-assert.deepEqual(run(uts, {body: JSON.stringify(entry(source, 'Practice 1')), key: '', logs: missingKeyLogs}), {});
-assert.ok(missingKeyLogs.some(line => line.includes('UTS 响应入口已执行') && line.includes('密钥未配置')));
-assert.ok(missingKeyLogs.some(line => line.includes('识别为 F1 1') && line.includes('翻译入口 0')));
-const unrecognizedLogs = [];
-assert.deepEqual(run(uts, {body: JSON.stringify(entry(source, 'Other', 'OnDemand', 'Other')), logs: unrecognizedLogs}), {});
-assert.ok(unrecognizedLogs.some(line => line.includes('密钥已配置')));
-assert.ok(unrecognizedLogs.some(line => line.includes('识别为 F1 0')));
-assert.ok([...missingKeyLogs, ...unrecognizedLogs].every(line => !/(?:https?:\/\/|sk-test|mock-apple-token|mock-cookie)/.test(line)));
-
 const replay = 'https://play.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/subscription/playlist.m3u8';
 const titles = ['Practice 1', 'Qualifying', 'Sprint', 'Sprint Qualifying'];
 const inputs = [
@@ -230,13 +220,7 @@ sources.set(sportsMasterUrl, sportsFixture);
 sources.set(sportsSubList, sportsPlaylist(sportsSegment));
 sources.set(sportsDirectList, sportsPlaylist('./' + sportsFile + '-53.webvtt?accessKey=mock%2Bnext'));
 const vodRequests = [];
-const endpointLogs = [];
-const vodMaster = run(vodBridge, {requested: vodRequests, delayedSource: sportsDirectList, logs: endpointLogs});
-assert.equal(endpointLogs.filter(line => line.includes('英文字幕地址摘要')).length, 2);
-assert.ok(endpointLogs.some(line => line.includes('域名 play-edge.itunes.apple.com') && line.includes('mainAssetAdamId=1881726954')));
-assert.ok(endpointLogs.some(line => line.includes('类型 体育字幕文件')));
-assert.ok(endpointLogs.every(line => !/(?:https?:\/\/|mock%2|mock-cookie|mock-apple-token|sk-test)/.test(line)),
-  'endpoint diagnostics must omit signed query values and authentication headers');
+const vodMaster = run(vodBridge, {requested: vodRequests, delayedSource: sportsDirectList});
 assert.equal(vodMaster.response.status, 200);
 assert.deepEqual(vodRequests.map(request => request.url), [sportsMasterUrl]);
 const vodOutput = vodMaster.response.body;
@@ -319,16 +303,7 @@ expectNative({}, 'no-matching-english');
 sources.set(sportsMasterUrl, sportsFixture.replace(sportsDirectList, sportsDirectList.replace('vod-ak-aoc.tv.apple.com', 'example.test')));
 expectNative({}, 'subtitle-url');
 sources.set(sportsMasterUrl, sportsFixture.replace(sportsDirectList, sportsDirectList.replace('A1881726954', 'A1234')));
-const independentMaster = run(vodBridge).response;
-assert.equal(independentMaster.status, 200, 'a master can declare a distinct subtitle asset without recap metadata');
-const independentRow = independentMaster.body.split('\r\n').filter(line => line.includes('LANGUAGE="zh-Hans"'))[1];
-const independentList = /URI="([^"]+)"/.exec(independentRow)[1];
-const independentSource = sportsDirectList.replace('A1881726954', 'A1234');
-sources.set(independentSource, sportsPlaylist(nextSportsSegment));
-assert.equal(run(independentList).response.status, 503, 'segments from a different donor must still be rejected');
-const independentSegment = nextSportsSegment.replace('A1881726954', 'A1234');
-sources.set(independentSource, sportsPlaylist(independentSegment));
-assert.equal(run(independentList).response.status, 200);
+expectNative({}, 'subtitle-id');
 // The recap metadata is captured, but the URL/ID combinations below are synthetic.
 const recapUrl = sportsMasterUrl.replace('1539618295','1539046002').replace('1881726954','6829576697');
 const recapEntry = entry(recapUrl, 'Mexico: Race');
@@ -355,57 +330,7 @@ sources.set(recapUrl, recapMaster.replace(trackList, trackList.replace('play-edg
 assert.equal(run(recapBridge).response.headers.Location, recapUrl);
 sources.set(recapUrl, recapMaster);
 const normalBridge = JSON.parse(run(uts, {body: JSON.stringify(recapEntry)}).body).assets.hlsUrl;
-const unmarkedLogs = [];
-const unmarkedResult = run(normalBridge, {logs: unmarkedLogs}).response;
-assert.equal(unmarkedResult.status, 200, 'an unmarked Race in 30 must use the master donor too');
-assert.ok(unmarkedLogs.some(line => line.includes('独立英文字幕资源')));
-assert.equal(unmarkedResult.body.split('\r\n').filter(line => !line.includes('LANGUAGE="zh-Hans"')).join('\r\n'), recapMaster);
-for (const line of unmarkedResult.body.split('\r\n').filter(line => line.includes('LANGUAGE="zh-Hans"'))) {
-  const list = /URI="([^"]+)"/.exec(line)[1];
-  const response = run(list).response;
-  assert.equal(response.status, 200);
-  const segment = response.body.split('\n').find(row => row.startsWith('https://'));
-  sources.set(sportsSegment, 'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nBox this lap.\n\n');
-  sources.set(nextSportsSegment, 'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nBox this lap.\n\n');
-  assert.match(run(segment).response.body, /这圈进站。/);
-}
-sources.set(recapUrl, recapMaster.replace(trackList, 'stream/playlist.m3u8?mainAssetAdamId=987654'));
-for (const query of [
-  'mainAssetAdamId=987654',
-  'mainAssetAdamId=987654&p=1539618295',
-  'a=1881726954',
-  't=opaque%2Btoken%3D',
-  '',
-]) {
-  const wrapper = sportsSubList.replace(/\?.*$/, query ? '?' + query : '');
-  sources.set(recapUrl, recapMaster.replace(trackList, wrapper));
-  const masterReads = [], wrapperLogs = [];
-  const result = run(normalBridge, {requested: masterReads, logs: wrapperLogs}).response;
-  assert.equal(result.status, 200, query);
-  assert.deepEqual(masterReads.map(request => request.url), [recapUrl], 'deferred identity must not delay the master');
-  assert.ok(wrapperLogs.some(line => line.includes('未提供完整资源 ID')));
-  assert.equal(result.body.split('\r\n').filter(line => !line.includes('LANGUAGE="zh-Hans"')).join('\r\n'),
-    recapMaster.replace(trackList, wrapper));
-  const row = result.body.split('\r\n').find(line => line.includes('LANGUAGE="zh-Hans"'));
-  const list = /URI="([^"]+)"/.exec(row)[1];
-  sources.set(wrapper, sportsPlaylist(sportsSegment.replace('hls.itunes.apple.com', 'example.test')));
-  assert.equal(run(list).response.status, 503, 'a token wrapper cannot authorize arbitrary segment origins');
-  sources.set(wrapper, sportsPlaylist(sportsSegment.replace('_en_', '_fr_')));
-  assert.equal(run(list).response.status, 503, 'only the declared English subtitle format is supported');
-  sources.set(wrapper, sportsPlaylist(sportsSegment).replace('#EXT-X-ENDLIST',
-    '#EXTINF:6,\n' + nextSportsSegment.replace('A1881726954', 'A1234') + '\n#EXT-X-ENDLIST'));
-  assert.equal(run(list).response.status, 503, 'all segments must match the identity learned from the first');
-  sources.set(wrapper, sportsPlaylist(sportsSegment));
-  const identityLogs = [], subtitleReads = [];
-  const ready = run(list, {logs: identityLogs, requested: subtitleReads}).response;
-  assert.equal(ready.status, 200, query);
-  assert.deepEqual(subtitleReads.map(request => request.url), [wrapper], 'signed wrapper query must be preserved');
-  assert.ok(identityLogs.some(line => line.includes('已从英文字幕分片确认字幕资源 ID')));
-  const translatedSegment = ready.body.split('\n').find(line => line.startsWith('https://'));
-  assert.match(run(translatedSegment).response.body, /这圈进站。/);
-  assert.equal(run(list, {requested: subtitleReads}).response.body, ready.body);
-  assert.equal(subtitleReads.length, 1, 'the validated subtitle playlist should be cached');
-}
+assert.equal(run(normalBridge).response.headers.Location, recapUrl);
 sources.set(sportsMasterUrl, sportsFixture.replace('\r\n', '\r\n#EXT-X-DEFINE:NAME="signed",VALUE="mock%2Bsecret"\r\n'));
 expectNative({}, 'hls-variables');
 sources.set(sportsMasterUrl, '\ufeff' + sportsFixture);
