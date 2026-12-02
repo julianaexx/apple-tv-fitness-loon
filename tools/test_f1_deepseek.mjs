@@ -303,7 +303,16 @@ expectNative({}, 'no-matching-english');
 sources.set(sportsMasterUrl, sportsFixture.replace(sportsDirectList, sportsDirectList.replace('vod-ak-aoc.tv.apple.com', 'example.test')));
 expectNative({}, 'subtitle-url');
 sources.set(sportsMasterUrl, sportsFixture.replace(sportsDirectList, sportsDirectList.replace('A1881726954', 'A1234')));
-expectNative({}, 'subtitle-id');
+const independentMaster = run(vodBridge).response;
+assert.equal(independentMaster.status, 200, 'a master can declare a distinct subtitle asset without recap metadata');
+const independentRow = independentMaster.body.split('\r\n').filter(line => line.includes('LANGUAGE="zh-Hans"'))[1];
+const independentList = /URI="([^"]+)"/.exec(independentRow)[1];
+const independentSource = sportsDirectList.replace('A1881726954', 'A1234');
+sources.set(independentSource, sportsPlaylist(nextSportsSegment));
+assert.equal(run(independentList).response.status, 503, 'segments from a different donor must still be rejected');
+const independentSegment = nextSportsSegment.replace('A1881726954', 'A1234');
+sources.set(independentSource, sportsPlaylist(independentSegment));
+assert.equal(run(independentList).response.status, 200);
 // The recap metadata is captured, but the URL/ID combinations below are synthetic.
 const recapUrl = sportsMasterUrl.replace('1539618295','1539046002').replace('1881726954','6829576697');
 const recapEntry = entry(recapUrl, 'Mexico: Race');
@@ -330,7 +339,22 @@ sources.set(recapUrl, recapMaster.replace(trackList, trackList.replace('play-edg
 assert.equal(run(recapBridge).response.headers.Location, recapUrl);
 sources.set(recapUrl, recapMaster);
 const normalBridge = JSON.parse(run(uts, {body: JSON.stringify(recapEntry)}).body).assets.hlsUrl;
-assert.equal(run(normalBridge).response.headers.Location, recapUrl);
+const unmarkedLogs = [];
+const unmarkedResult = run(normalBridge, {logs: unmarkedLogs}).response;
+assert.equal(unmarkedResult.status, 200, 'an unmarked Race in 30 must use the master donor too');
+assert.ok(unmarkedLogs.some(line => line.includes('独立英文字幕资源')));
+assert.equal(unmarkedResult.body.split('\r\n').filter(line => !line.includes('LANGUAGE="zh-Hans"')).join('\r\n'), recapMaster);
+for (const line of unmarkedResult.body.split('\r\n').filter(line => line.includes('LANGUAGE="zh-Hans"'))) {
+  const list = /URI="([^"]+)"/.exec(line)[1];
+  const response = run(list).response;
+  assert.equal(response.status, 200);
+  const segment = response.body.split('\n').find(row => row.startsWith('https://'));
+  sources.set(sportsSegment, 'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nBox this lap.\n\n');
+  sources.set(nextSportsSegment, 'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nBox this lap.\n\n');
+  assert.match(run(segment).response.body, /这圈进站。/);
+}
+sources.set(recapUrl, recapMaster.replace(trackList, 'stream/playlist.m3u8?mainAssetAdamId=987654'));
+assert.equal(run(normalBridge).response.headers.Location, recapUrl, 'an undeclared donor program must still be rejected');
 sources.set(sportsMasterUrl, sportsFixture.replace('\r\n', '\r\n#EXT-X-DEFINE:NAME="signed",VALUE="mock%2Bsecret"\r\n'));
 expectNative({}, 'hls-variables');
 sources.set(sportsMasterUrl, '\ufeff' + sportsFixture);
