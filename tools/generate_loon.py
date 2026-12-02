@@ -16,7 +16,7 @@ F1_RUNTIME = "apple-f1-deepseek-vod.js"
 F1_PLUGIN = "apple-video-subtitles-f1-deepseek.plugin"
 F1_RUNTIME_URL = (
     "https://cdn.jsdelivr.net/gh/julianaexx/apple-tv-fitness-loon@"
-    "c3d078e44def8da44a41bdda1366afb15fa7ca64/scripts/" + F1_RUNTIME
+    "e101f234ca579d69f341de35a93da4ac87bfb5f5/scripts/" + F1_RUNTIME
 )
 UTS_TAG = "AppleTV.Movie.SafeBridgeFull.UTS.response"
 # These upstream files have historically returned CDN errors during validation.
