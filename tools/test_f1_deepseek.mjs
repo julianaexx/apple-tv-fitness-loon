@@ -230,7 +230,13 @@ sources.set(sportsMasterUrl, sportsFixture);
 sources.set(sportsSubList, sportsPlaylist(sportsSegment));
 sources.set(sportsDirectList, sportsPlaylist('./' + sportsFile + '-53.webvtt?accessKey=mock%2Bnext'));
 const vodRequests = [];
-const vodMaster = run(vodBridge, {requested: vodRequests, delayedSource: sportsDirectList});
+const endpointLogs = [];
+const vodMaster = run(vodBridge, {requested: vodRequests, delayedSource: sportsDirectList, logs: endpointLogs});
+assert.equal(endpointLogs.filter(line => line.includes('英文字幕地址摘要')).length, 2);
+assert.ok(endpointLogs.some(line => line.includes('域名 play-edge.itunes.apple.com') && line.includes('mainAssetAdamId=1881726954')));
+assert.ok(endpointLogs.some(line => line.includes('类型 体育字幕文件')));
+assert.ok(endpointLogs.every(line => !/(?:https?:\/\/|mock%2|mock-cookie|mock-apple-token|sk-test)/.test(line)),
+  'endpoint diagnostics must omit signed query values and authentication headers');
 assert.equal(vodMaster.response.status, 200);
 assert.deepEqual(vodRequests.map(request => request.url), [sportsMasterUrl]);
 const vodOutput = vodMaster.response.body;

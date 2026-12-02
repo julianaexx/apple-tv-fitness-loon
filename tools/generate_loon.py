@@ -21,7 +21,7 @@ F1_BASELINE_URL = (
 )
 F1_RUNTIME_URL = (
     "https://cdn.jsdelivr.net/gh/julianaexx/apple-tv-fitness-loon@"
-    "c794b65711ffccd14d1bcb54b08ab23b787095ff/scripts/" + F1_RUNTIME
+    "cb80d8768e2d75e0b6dfa96951fa6ada3806ab3f/scripts/" + F1_RUNTIME
 )
 UTS_TAG = "AppleTV.Movie.SafeBridgeFull.UTS.response"
 # These upstream files have historically returned CDN errors during validation.

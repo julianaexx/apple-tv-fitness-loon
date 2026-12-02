@@ -1,7 +1,7 @@
 // Apple TV subtitle routing and on-demand F1 commentary translation for Loon.
 (function () {
   const CATALOG = /* INSERT_CATALOG */ null;
-  const VERSION='4.11', PREFIX='https://hls-amt.itunes.apple.com/__loon_f1_cc/v4/';
+  const VERSION='4.12', PREFIX='https://hls-amt.itunes.apple.com/__loon_f1_cc/v4/';
   const STORAGE_PREFIX='f1cc-v4-';
   const MASTER_TIMEOUT=4000, VOD_LIST_TIMEOUT=6000;
   const args=typeof $argument==='object' && $argument ? $argument : {};
@@ -70,6 +70,19 @@
     // Resolve missing subtitle IDs from its first validated English VTT segment.
     const program=field(value,'p'),asset=field(value,'a');
     return {program:/^\d+$/.test(program||'')?program:null,asset:/^\d+$/.test(asset||'')?asset:null};
+  }
+  function logSubtitleEndpoint(value,index){
+    const match=/^https:\/\/([A-Za-z0-9.-]+)(\/[^?#]*)(?:\?([^#]*))?$/.exec(value||'');
+    if(!match){log('英文字幕地址摘要 #'+index+'：地址结构无法识别');return;}
+    const type=vodStream.test(value)?'Apple 字幕中转':sportsCaption.test(value)?'体育字幕文件':'未适配路径';
+    const names=(match[3]||'').split('&').map(pair=>pair.split('=')[0])
+      .filter(name=>/^[A-Za-z_][A-Za-z0-9_]{0,40}$/.test(name));
+    const ids=['p','a','mainAssetAdamId'].map(name=>{
+      const id=field(value,name);
+      return name+'='+(!id?'缺失':/^\d+$/.test(id)?id:'非数字');
+    });
+    log('英文字幕地址摘要 #'+index+'：域名 '+match[1]+'，类型 '+type
+      +'，参数名 '+(Array.from(new Set(names)).join('|')||'无')+'，'+ids.join('，'));
   }
   function subtitleUrl(value,base){
     const absolute=url(value,base);
@@ -277,6 +290,7 @@
     }
     if(resolvedCount)log('体育点播主列表已按 Apple 原地址解析 '+resolvedCount+' 个相对 URI');
     const resolvedEnglish=subtitleTracks().filter(isEnglish);
+    resolvedEnglish.forEach(({fields},index)=>logSubtitleEndpoint(fields.URI,index+1));
     const groups=new Map();
     let variantNumber=0;
     for(let i=0;i<lines.length;i++){
