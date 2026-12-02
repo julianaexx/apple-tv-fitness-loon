@@ -1,7 +1,7 @@
 // Apple TV subtitle routing and on-demand F1 commentary translation for Loon.
 (function () {
   const CATALOG = /* INSERT_CATALOG */ null;
-  const VERSION='4.10', PREFIX='https://hls-amt.itunes.apple.com/__loon_f1_cc/v4/';
+  const VERSION='4.11', PREFIX='https://hls-amt.itunes.apple.com/__loon_f1_cc/v4/';
   const STORAGE_PREFIX='f1cc-v4-';
   const MASTER_TIMEOUT=4000, VOD_LIST_TIMEOUT=6000;
   const args=typeof $argument==='object' && $argument ? $argument : {};
@@ -185,7 +185,7 @@
       CATALOG.revisions[movie]||(movie==='6796433608'?'v260925a':'v260904a'),source):value;
   }
   function registerUTS(body){
-    let changed=0;
+    let changed=0,sources=0,f1Sources=0,staticSources=0,translationSources=0;
     function walk(node,inherited,airing,isCondensed){
       if(!node||typeof node!=='object')return;
       const meta=node.canonicalMetadata||{};
@@ -197,21 +197,26 @@
           typeof value==='string'&&/\brace\s+in\s+30\b|(?:30\s*分钟.*精简|精简.*30\s*分钟)/i.test(value));
       for(const key of Object.keys(node)){
         if(key!=='hlsUrl'||typeof node[key]!=='string'){walk(node[key],f1,type,condensed);continue;}
+        sources++;
+        if(f1)f1Sources++;
         const source=node[key],fixed=staticSource(source);
-        if(fixed!==source){node[key]=fixed;changed++;continue;}
+        if(fixed!==source){node[key]=fixed;changed++;staticSources++;continue;}
         const replay=/^on.?demand$/i.test(type||'')||(!type&&source.includes('/hls/subscription/playlist.m3u8?'));
         if(f1&&replay&&hasKey&&masterSource(source)&&(!vodPlayback.test(source)||vodIdentity(source))){
           const id=identity(source);
           if(id){
             const token=hash(condensed?'condensed:'+source:source);
             if(write('event-'+token,{identity:id,source,condensed:!!condensed,at:Date.now()})){
-              node[key]=resource(token,'master.m3u8');changed++;
+              node[key]=resource(token,'master.m3u8');changed++;translationSources++;
+            }else{
+              log('F1 播放入口缓存写入失败');
             }
           }
         }
       }
     }
     const data=JSON.parse(body);walk(data,false);
+    log('播放地址检查：共 '+sources+'，识别为 F1 '+f1Sources+'，静态字幕入口 '+staticSources+'，翻译入口 '+translationSources);
     return changed?JSON.stringify(data):null;
   }
   function vodMaster(body,base,event,condensed){
@@ -583,6 +588,8 @@
   try{
     const source=$request.url;
     if(typeof $response!=='undefined'){
+      log('UTS 响应入口已执行，HTTP '+(Number($response.status)||0)
+        +'，DeepSeek 密钥'+(hasKey?'已配置':apiKey?'格式不正确':'未配置'));
       const output=Number($response.status)===200&&typeof $response.body==='string'
         &&/^https:\/\/uts-api\.itunes\.apple\.com\/uts\//.test(source)&&registerUTS($response.body);
       finish(output?{body:output}:{});
@@ -592,9 +599,11 @@
     if(!path){send('Not found','text/plain',404);return;}
     const [,token,kind,index]=path;
     if(kind==='master.m3u8'){
+      log('播放主列表入口已执行');
       const record=read('event-'+token);
-      if(!record||!masterSource(record.source)){send('Not found','text/plain',404);return;}
-      if(!hasKey||Date.now()-record.at>lifetime){redirect(record.source);return;}
+      if(!record||!masterSource(record.source)){log('播放入口缓存缺失或原播放地址不支持');send('Not found','text/plain',404);return;}
+      if(!hasKey){log('DeepSeek 密钥未配置或格式不正确，返回原播放');redirect(record.source);return;}
+      if(Date.now()-record.at>lifetime){log('播放入口缓存已过期，返回原播放');redirect(record.source);return;}
       const isVOD=vodPlayback.test(record.source);
       const fallback=()=>{notifyFallback();redirect(record.source);};
       fetchSource(record.source,false,body=>{

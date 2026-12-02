@@ -78,6 +78,16 @@ function entry(hlsUrl, title, airingType = 'OnDemand', leagueShortName = 'F1') {
   return {canonicalMetadata: {leagueShortName, title}, airingType, assets: {hlsUrl, fpsKeyServerUrl: license}};
 }
 
+const missingKeyLogs = [];
+assert.deepEqual(run(uts, {body: JSON.stringify(entry(source, 'Practice 1')), key: '', logs: missingKeyLogs}), {});
+assert.ok(missingKeyLogs.some(line => line.includes('UTS 响应入口已执行') && line.includes('密钥未配置')));
+assert.ok(missingKeyLogs.some(line => line.includes('识别为 F1 1') && line.includes('翻译入口 0')));
+const unrecognizedLogs = [];
+assert.deepEqual(run(uts, {body: JSON.stringify(entry(source, 'Other', 'OnDemand', 'Other')), logs: unrecognizedLogs}), {});
+assert.ok(unrecognizedLogs.some(line => line.includes('密钥已配置')));
+assert.ok(unrecognizedLogs.some(line => line.includes('识别为 F1 0')));
+assert.ok([...missingKeyLogs, ...unrecognizedLogs].every(line => !/(?:https?:\/\/|sk-test|mock-apple-token|mock-cookie)/.test(line)));
+
 const replay = 'https://play.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/subscription/playlist.m3u8';
 const titles = ['Practice 1', 'Qualifying', 'Sprint', 'Sprint Qualifying'];
 const inputs = [

@@ -14,9 +14,14 @@ SOURCE = ROOT / "upstream/apple-video-subtitles.sgmodule"
 CATALOG = ROOT / "upstream/catalog.json"
 F1_RUNTIME = "apple-f1-deepseek-vod.js"
 F1_PLUGIN = "apple-video-subtitles-f1-deepseek.plugin"
+F1_BASELINE_PLUGIN = "apple-video-subtitles-f1-vod-test.plugin"
+F1_BASELINE_URL = (
+    "https://cdn.jsdelivr.net/gh/julianaexx/apple-tv-fitness-loon@"
+    "e288875183d24605a7f3a88e50ff69e35741dea3/scripts/" + F1_RUNTIME
+)
 F1_RUNTIME_URL = (
     "https://cdn.jsdelivr.net/gh/julianaexx/apple-tv-fitness-loon@"
-    "e101f234ca579d69f341de35a93da4ac87bfb5f5/scripts/" + F1_RUNTIME
+    "c794b65711ffccd14d1bcb54b08ab23b787095ff/scripts/" + F1_RUNTIME
 )
 UTS_TAG = "AppleTV.Movie.SafeBridgeFull.UTS.response"
 # These upstream files have historically returned CDN errors during validation.
@@ -179,7 +184,11 @@ def generate(runtime_url: str | None = F1_RUNTIME_URL) -> tuple[dict[str, str], 
             f"timeout={options['timeout']},tag={rule.tag},enable=true"
         )
     lines.extend(["", "[MITM]", "hostname = " + ", ".join(dict.fromkeys(hosts)), ""])
-    return {F1_PLUGIN: "\n".join(lines), F1_RUNTIME: runtime}, len(request_rules)
+    plugin = "\n".join(lines)
+    baseline = plugin.replace(
+        "（F1 DeepSeek）", "（F1 DeepSeek 4.8 回退测试版）"
+    ).replace("script-path=" + script_path + ",", "script-path=" + F1_BASELINE_URL + ",")
+    return {F1_PLUGIN: plugin, F1_RUNTIME: runtime, F1_BASELINE_PLUGIN: baseline}, len(request_rules)
 
 
 def main() -> int:
@@ -195,7 +204,7 @@ def main() -> int:
         outputs, count = generate(args.runtime_url)
         stale = []
         for name, text in outputs.items():
-            target = args.output_dir / ("loon" if name == F1_PLUGIN else "scripts") / name
+            target = args.output_dir / ("loon" if name.endswith(".plugin") else "scripts") / name
             if args.check:
                 if not target.is_file() or target.read_bytes() != text.encode("utf-8"):
                     stale.append(name)

@@ -49,6 +49,12 @@ class LoonGenerationTests(unittest.TestCase):
     def test_generation_is_deterministic(self):
         self.assertEqual(self.outputs, generator.generate()[0])
 
+    def test_baseline_preserves_rules_and_arguments(self):
+        baseline = self.outputs[generator.F1_BASELINE_PLUGIN]
+        self.assertEqual(baseline.count("script-path=" + generator.F1_BASELINE_URL + ","), 2)
+        current = self.plugin.replace(generator.F1_RUNTIME_URL, generator.F1_BASELINE_URL)
+        self.assertEqual(current.splitlines()[1:], baseline.splitlines()[1:])
+
     def test_remote_runtime_is_referenced_by_all_f1_rules(self):
         url = "https://example.test/releases/apple-f1-deepseek.js"
         outputs, _ = generator.generate(url)
