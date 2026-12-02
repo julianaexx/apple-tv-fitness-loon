@@ -1,7 +1,7 @@
 // Apple TV subtitle routing and on-demand F1 commentary translation for Loon.
 (function () {
   const CATALOG = /* INSERT_CATALOG */ null;
-  const VERSION='4.9', PREFIX='https://hls-amt.itunes.apple.com/__loon_f1_cc/v4/';
+  const VERSION='4.10', PREFIX='https://hls-amt.itunes.apple.com/__loon_f1_cc/v4/';
   const STORAGE_PREFIX='f1cc-v4-';
   const MASTER_TIMEOUT=4000, VOD_LIST_TIMEOUT=6000;
   const args=typeof $argument==='object' && $argument ? $argument : {};
@@ -53,29 +53,23 @@
   }
   function sportsSubtitle(value, event, extension){
     const match=sportsCaption.exec(value||'');
-    return !!match&&!!event&&match[1]===event.program&&match[2]===event.asset
+    return !!match&&!!event&&(!event.program||match[1]===event.program)&&(!event.asset||match[2]===event.asset)
       &&(extension==='list'?match[3].toLowerCase()==='m3u8':/^(?:webvtt|vtt)$/i.test(match[3]));
   }
   function vodIdentity(value){
     const program=field(value,'id'),asset=field(value,'a');
     return /^\d+$/.test(program||'')&&/^\d+$/.test(asset||'')?{program,asset}:null;
   }
-  function vodList(value,event){
-    if(!event)return false;
-    if(sportsSubtitle(value,event,'list'))return true;
-    if(!vodStream.test(value||''))return false;
-    return field(value,'mainAssetAdamId')===event.asset&&(field(value,'p')||event.program)===event.program;
-  }
-  function subtitleEvent(value,event){
-    const sameEvent=vodList(value,event);
+  function subtitleEvent(value){
     // Apple's master declares the donor independently of UTS recap metadata.
     // Bind its child playlist and WebVTT segments to the declared donor IDs.
     const direct=sportsCaption.exec(value||'');
     if(direct&&direct[3].toLowerCase()==='m3u8')return {program:direct[1],asset:direct[2]};
     if(!vodStream.test(value||''))return null;
-    const program=field(value,'p')||(sameEvent?event.program:null);
-    const asset=field(value,'a')||field(value,'mainAssetAdamId');
-    return /^\d+$/.test(program||'')&&/^\d+$/.test(asset||'')?{program,asset}:null;
+    // A stream wrapper may expose only the main video asset or an opaque token.
+    // Resolve missing subtitle IDs from its first validated English VTT segment.
+    const program=field(value,'p'),asset=field(value,'a');
+    return {program:/^\d+$/.test(program||'')?program:null,asset:/^\d+$/.test(asset||'')?asset:null};
   }
   function subtitleUrl(value,base){
     const absolute=url(value,base);
@@ -294,7 +288,7 @@
         &&(!fields['PATHWAY-ID']||fields['PATHWAY-ID']===pathway));
       if(!choices.length)
         return reject('no-matching-english','第 '+variantNumber+' 个档位的字幕组或 CDN 路径没有对应英文轨');
-      const donors=choices.map(track=>({...track,subtitle:subtitleEvent(track.fields.URI,event)}))
+      const donors=choices.map(track=>({...track,subtitle:subtitleEvent(track.fields.URI)}))
         .filter(track=>track.subtitle);
       const selected=donors.find(({fields})=>fields['PATHWAY-ID']===pathway)||donors[0];
       if(!selected){
@@ -304,7 +298,7 @@
           :reject('subtitle-url','第 '+variantNumber+' 个档位的英文字幕域名或路径未适配');
       }
       const source=selected.fields.URI;
-      const key=hash(JSON.stringify([condensed?'vod-condensed':'vod',base,groupKey,source]));
+      const key=hash(JSON.stringify(['vod',VERSION,base,groupKey,source]));
       const row='#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID='+JSON.stringify(group)
         +',NAME="简体中文（F1 DeepSeek）",LANGUAGE="zh-Hans",DEFAULT=NO,AUTOSELECT=YES,FORCED=NO'
         +',STABLE-RENDITION-ID="f1-ai-'+hash(event.program+':'+event.asset)+'",URI="'+resource(key,'index.m3u8')+'"'
@@ -333,6 +327,8 @@
     }
     if(result.groups.some(({event,subtitle})=>event.program!==subtitle.program||event.asset!==subtitle.asset))
       log('使用 Apple 主列表声明的独立英文字幕资源');
+    if(result.groups.some(({subtitle})=>!subtitle.program||!subtitle.asset))
+      log('英文字幕入口未提供完整资源 ID，将在读取字幕子列表时确认');
     log('体育点播已添加 '+result.groups.length+' 组独立中文轨，字幕子列表按需读取');
     send(result.body,'application/vnd.apple.mpegurl');
   }
@@ -403,7 +399,7 @@
     if(!body.startsWith('#EXTM3U'))return null;
     if(record.kind!=='cc'&&/^#EXT-X-(?:KEY|MAP|BYTERANGE|PART|SKIP|DEFINE):/m.test(body))return null;
     const lines=body.replace(/\r/g,'').split('\n'),out=['#EXTM3U','#EXT-X-VERSION:6'];
-    let pending=false,ended=false;
+    let pending=false,ended=false,subtitle=record.subtitle||record.event;
     const segments=[];
     for(const line of lines){
       if(/^#EXT-X-(?:TARGETDURATION|MEDIA-SEQUENCE|DISCONTINUITY-SEQUENCE|PLAYLIST-TYPE):/.test(line)||line==='#EXT-X-DISCONTINUITY')out.push(line);
@@ -413,15 +409,21 @@
         if(record.kind==='vod'&&!/^#EXTINF:\d+(?:\.\d+)?,/.test(out[out.length-1]||''))return null;
         const segment=record.kind==='vod'?subtitleUrl(line,record.source):url(line,record.source);
         const supported=record.kind==='cc'?native(segment)&&/\.m4v(?:\?|$)/i.test(segment)
-          :record.kind==='vod'?sportsSubtitle(segment,record.subtitle||record.event,'segment'):webSubtitle(segment,'segment');
+          :record.kind==='vod'?sportsSubtitle(segment,subtitle,'segment'):webSubtitle(segment,'segment');
         if(!pending||!supported||segments.length>=20000)return null;
+        if(record.kind==='vod'&&(!subtitle.program||!subtitle.asset)){
+          const match=sportsCaption.exec(segment);
+          subtitle={program:match[1],asset:match[2]};
+        }
         out.push(resource(key,'seg-'+segments.length+'.vtt'));
         segments.push(segment);
         pending=false;
       }
     }
     if(!ended||pending||!segments.length||!out.some(line=>line.startsWith('#EXT-X-TARGETDURATION:')))return null;
-    return {segments,body:out.join('\n')+'\n',kind:record.kind,event:record.event,subtitle:record.subtitle,at:Date.now()};
+    if(record.kind==='vod'&&(!record.subtitle||!record.subtitle.program||!record.subtitle.asset))
+      log('体育点播已从英文字幕分片确认字幕资源 ID');
+    return {segments,body:out.join('\n')+'\n',kind:record.kind,event:record.event,subtitle,at:Date.now()};
   }
   function decodeCaption(bytes,source,previous){
     const data=F1Captions.extract(bytes);
@@ -611,9 +613,10 @@
       if(playlist&&Date.now()-playlist.at<lifetime){send(playlist.body,'application/vnd.apple.mpegurl');return;}
       const isVOD=registered.kind==='vod';
       if(isVOD){
-        const subtitle=subtitleEvent(registered.source,registered.event);
+        const subtitle=subtitleEvent(registered.source);
         const expected=registered.subtitle||registered.event;
-        if(!subtitle||subtitle.program!==expected.program||subtitle.asset!==expected.asset){fallback();return;}
+        if(!subtitle||subtitle.program&&expected.program&&subtitle.program!==expected.program
+            ||subtitle.asset&&expected.asset&&subtitle.asset!==expected.asset){fallback();return;}
       }
       fetchSource(registered.source,false,body=>{
         const ready=media(body,registered,token);
