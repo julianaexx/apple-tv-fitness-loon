@@ -25,7 +25,8 @@ class LoonGenerationTests(unittest.TestCase):
         self.assertEqual(self.count, len(requests))
         self.assertEqual(len(lines), len(requests))
         self.assertEqual(self.plugin.count("http-response "), 1)
-        self.assertEqual(self.plugin.count(f"script-path={script_path},"), 2)
+        self.assertEqual(self.plugin.count(f"script-path={script_path},"), 1)
+        self.assertEqual(self.plugin.count(f"script-path={generator.F1_BASELINE_URL},"), 1)
         self.assertNotIn("%APPEND%", self.plugin)
         for marker in ("dts-s08", "__apple_series", "AppleTV.Series", "drive-to-survive"):
             self.assertNotIn(marker, self.plugin + self.outputs[generator.F1_RUNTIME])
@@ -57,7 +58,7 @@ class LoonGenerationTests(unittest.TestCase):
         self.assertEqual(candidate.count("script-path=" + generator.F1_BASELINE_URL + ","), 1)
         self.assertEqual(candidate.count("script-path=" + generator.F1_CANDIDATE_URL + ","), 1)
         self.assertEqual(candidate.replace(generator.F1_CANDIDATE_URL, generator.F1_BASELINE_URL).splitlines()[1:],
-                         self.plugin.splitlines()[1:])
+                         self.plugin.replace(generator.F1_RUNTIME_URL, generator.F1_BASELINE_URL).splitlines()[1:])
         runtime = self.outputs[generator.F1_CANDIDATE_RUNTIME]
         for marker in ("registerUTS", "staticSource", "uts-api", "INSERT_CATALOG"):
             self.assertNotIn(marker, runtime)

@@ -4,9 +4,9 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
-const candidate = process.argv.includes('--candidate');
+const preview = process.argv.includes('--candidate');
 const root = fileURLToPath(new URL('../', import.meta.url));
-const plugin = candidate ? execFileSync('python', ['-c',
+const plugin = preview ? execFileSync('python', ['-c',
   'import sys; sys.path.insert(0, "tools"); import generate_loon as g; print(g.generate(g.F1_CANDIDATE_URL)[0][g.F1_PLUGIN], end="")'],
   {cwd: root, encoding: 'utf8'}) : readFileSync(new URL('../loon/apple-video-subtitles-f1-deepseek.plugin', import.meta.url), 'utf8');
 const rules = plugin.split('\n').filter(line => /tag=(?:AppleTV\.Subtitles\.UTS|F1\.DeepSeek\.Subtitles),/.test(line))
@@ -18,6 +18,7 @@ const stableSource = execFileSync('git', ['show', stableRevision + ':scripts/app
   {cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8'});
 assert.equal(readFileSync(new URL('../scripts/apple-f1-deepseek-vod.js', import.meta.url), 'utf8'), stableSource);
 const runtimes = new Map([[stableUrl, new vm.Script(stableSource)]]);
+const candidate = rules.find(rule => rule.type === 'http-request').script !== stableUrl;
 if (candidate) {
   const requestRule = rules.find(rule => rule.type === 'http-request');
   const candidateSource = readFileSync(new URL('../scripts/apple-f1-deepseek-vod-candidate.js', import.meta.url), 'utf8');

@@ -18,12 +18,12 @@ F1_BASELINE_URL = (
     "https://cdn.jsdelivr.net/gh/julianaexx/apple-tv-fitness-loon@"
     "e288875183d24605a7f3a88e50ff69e35741dea3/scripts/" + F1_RUNTIME
 )
-F1_RUNTIME_URL = F1_BASELINE_URL
 F1_CANDIDATE_RUNTIME = "apple-f1-deepseek-vod-candidate.js"
 F1_CANDIDATE_URL = (
     "https://cdn.jsdelivr.net/gh/julianaexx/apple-tv-fitness-loon@"
-    "993ee25979b1d3bf03bdab98e2820784809262fb/scripts/" + F1_CANDIDATE_RUNTIME
+    "8de18fba5ae600a458aac6a34c930538eb9e4955/scripts/" + F1_CANDIDATE_RUNTIME
 )
+F1_RUNTIME_URL = F1_CANDIDATE_URL
 UTS_TAG = "AppleTV.Movie.SafeBridgeFull.UTS.response"
 # These upstream files have historically returned CDN errors during validation.
 # Keep their immutable Raw GitHub URLs; use jsDelivr for the remaining scripts so
