@@ -173,7 +173,7 @@ const F1Captions = (function () {
 
 // Apple TV subtitle routing and on-demand F1 commentary translation for Loon.
 (function () {
-  const VERSION='4.13-candidate', PREFIX='https://hls-amt.itunes.apple.com/__loon_f1_cc/v4/';
+  const VERSION='4.13', PREFIX='https://hls-amt.itunes.apple.com/__loon_f1_cc/v4/';
   const STORAGE_PREFIX='f1cc-v4-';
   const MASTER_TIMEOUT=4000, VOD_LIST_TIMEOUT=6000;
   const args=typeof $argument==='object' && $argument ? $argument : {};
