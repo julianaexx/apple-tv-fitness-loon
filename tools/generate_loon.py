@@ -20,6 +20,12 @@ F1_BASELINE_URL = (
     "e288875183d24605a7f3a88e50ff69e35741dea3/scripts/" + F1_RUNTIME
 )
 F1_RUNTIME_URL = F1_BASELINE_URL
+F1_CANDIDATE_PLUGIN = "apple-video-subtitles-f1-candidate.plugin"
+F1_CANDIDATE_RUNTIME = "apple-f1-deepseek-vod-candidate.js"
+F1_CANDIDATE_URL = (
+    "https://cdn.jsdelivr.net/gh/julianaexx/apple-tv-fitness-loon@"
+    "993ee25979b1d3bf03bdab98e2820784809262fb/scripts/" + F1_CANDIDATE_RUNTIME
+)
 UTS_TAG = "AppleTV.Movie.SafeBridgeFull.UTS.response"
 # These upstream files have historically returned CDN errors during validation.
 # Keep their immutable Raw GitHub URLs; use jsDelivr for the remaining scripts so
@@ -129,16 +135,21 @@ def loon_script_url(url: str) -> str:
     return f"https://cdn.jsdelivr.net/gh/rexchen1803/apple-video-subtitles@{revision}/{path}"
 
 
-def generate(runtime_url: str | None = F1_RUNTIME_URL) -> tuple[dict[str, str], int]:
+def validate_runtime_url(value: str) -> str:
+    parts = urlsplit(value)
+    if (parts.scheme != "https" or not parts.hostname or parts.username or parts.password
+            or parts.query or parts.fragment or not parts.path.endswith(".js")
+            or re.search(r'[\s,"{}\\]', value)):
+        raise ValueError("runtime URL must be an HTTPS JavaScript URL without credentials or query parameters")
+    return value
+
+
+def generate(runtime_url: str | None = F1_RUNTIME_URL,
+             candidate_runtime_url: str = F1_CANDIDATE_URL) -> tuple[dict[str, str], int]:
     script_path = F1_RUNTIME
     setup = "请先导入本地脚本 " + F1_RUNTIME
     if runtime_url is not None:
-        parts = urlsplit(runtime_url)
-        if (parts.scheme != "https" or not parts.hostname or parts.username or parts.password
-                or parts.query or parts.fragment or not parts.path.endswith(".js")
-                or re.search(r'[\s,"{}\\]', runtime_url)):
-            raise ValueError("runtime URL must be an HTTPS JavaScript URL without credentials or query parameters")
-        script_path = runtime_url
+        script_path = validate_runtime_url(runtime_url)
         setup = "首次加载需要联网下载脚本"
     metadata, hosts, rules = parse_module(SOURCE.read_text(encoding="utf-8-sig"))
     response = next(rule for rule in rules if rule.options["type"] == "http-response")
@@ -169,7 +180,7 @@ def generate(runtime_url: str | None = F1_RUNTIME_URL) -> tuple[dict[str, str], 
         'deepseek_wait = input,8,type=number,tag=翻译等待秒数,desc=范围 2 至 15 秒',
         "",
         "[Script]",
-        f"http-response {response.options['pattern']} script-path={script_path},"
+        f"http-response {response.options['pattern']} script-path={F1_BASELINE_URL},"
         f"requires-body=true,max-size={response.options['max-size']},timeout=2,tag=AppleTV.Subtitles.UTS{args}",
         r"http-request ^https:\/\/hls-amt\.itunes\.apple\.com\/__loon_f1_cc\/v4\/[a-f0-9]{1,8}\/(?:master\.m3u8|index\.m3u8|seg-\d{1,5}\.vtt)$ "
         f"script-path={script_path},timeout=20,tag=F1.DeepSeek.Subtitles{args}",
@@ -185,20 +196,36 @@ def generate(runtime_url: str | None = F1_RUNTIME_URL) -> tuple[dict[str, str], 
     baseline = plugin.replace(
         "（F1 DeepSeek）", "（F1 DeepSeek 4.8 回退测试版）"
     ).replace("script-path=" + script_path + ",", "script-path=" + F1_BASELINE_URL + ",")
-    return {F1_PLUGIN: plugin, F1_RUNTIME: runtime, F1_BASELINE_PLUGIN: baseline}, len(request_rules)
+    candidate_url = validate_runtime_url(candidate_runtime_url)
+    candidate_lines = []
+    for line in lines:
+        if line.startswith("#!name="):
+            line = line.replace("（F1 DeepSeek）", "（F1 DeepSeek 4.13 候选版）")
+        elif line.startswith("http-response "):
+            line = line.replace("script-path=" + script_path + ",", "script-path=" + F1_BASELINE_URL + ",")
+        elif "tag=F1.DeepSeek.Subtitles," in line:
+            line = line.replace("script-path=" + script_path + ",", "script-path=" + candidate_url + ",")
+        candidate_lines.append(line)
+    candidate_runtime = decoder + "\n" + (ROOT / "tools/f1_deepseek_candidate.js").read_text(encoding="utf-8")
+    return {
+        F1_PLUGIN: plugin, F1_RUNTIME: runtime, F1_BASELINE_PLUGIN: baseline,
+        F1_CANDIDATE_PLUGIN: "\n".join(candidate_lines), F1_CANDIDATE_RUNTIME: candidate_runtime,
+    }, len(request_rules)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="verify generated files without writing")
     parser.add_argument("--output-dir", type=Path, default=ROOT, help="root for generated loon/ and scripts/ files")
+    parser.add_argument("--candidate-runtime-url", default=F1_CANDIDATE_URL,
+                        help="fixed URL for the request-only candidate runtime")
     runtime = parser.add_mutually_exclusive_group()
-    runtime.add_argument("--runtime-url", default=F1_RUNTIME_URL, help="HTTPS URL serving the generated F1 runtime")
+    runtime.add_argument("--runtime-url", default=F1_RUNTIME_URL, help="HTTPS URL for F1 requests; UTS stays pinned to 4.8")
     runtime.add_argument("--local-runtime", dest="runtime_url", action="store_const", const=None,
                          help="reference a locally installed F1 runtime")
     args = parser.parse_args()
     try:
-        outputs, count = generate(args.runtime_url)
+        outputs, count = generate(args.runtime_url, args.candidate_runtime_url)
         stale = []
         for name, text in outputs.items():
             target = args.output_dir / ("loon" if name.endswith(".plugin") else "scripts") / name

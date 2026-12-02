@@ -15,6 +15,14 @@ https://raw.githubusercontent.com/julianaexx/apple-tv-fitness-loon/main/loon/app
 如果 Apple TV 内容无法加载，请先关闭此插件，重新打开 Apple TV 确认恢复加载。
 主订阅后续更新的设备播放效果仍需实际验证。
 
+F1 4.13 候选版
+https://raw.githubusercontent.com/julianaexx/apple-tv-fitness-loon/main/loon/apple-video-subtitles-f1-candidate.plugin
+UTS 响应处理固定使用原始 v4.8，仅 F1 字幕桥接请求使用候选脚本。
+支持从 Apple 主列表和字幕子列表确定独立的英文字幕资源 ID。
+首次在 iPhone 或 iPad 中测试时，请只启用候选版并填写 DeepSeek Key。
+依次检查首页、影片详情、普通影片、完整 F1 回放和原先出错的正赛 30 分钟精简版。
+候选版尚待设备播放验证，主订阅继续引用原始 v4.8。
+
 此前用户确认可用的 v4.8 回退测试版
 https://raw.githubusercontent.com/julianaexx/apple-tv-fitness-loon/main/loon/apple-video-subtitles-f1-vod-test.plugin
 使用同一份原始 v4.8 运行脚本，固定在本项目的首个提交。
@@ -34,7 +42,9 @@ Fitness+ 根据课程的英文字幕生成简体中文字幕轨道。
   python tools/build_fitness_plugin.py --check
   python -m unittest discover -s tools
   node tools/test_f1_deepseek.mjs
+  node tools/test_f1_deepseek.mjs --candidate
   node tools/test_fitness_deepseek.mjs
 
 发布脚本更新时，先提交 scripts 下的运行脚本。再将生成工具中的脚本 URL
 改为新提交并重新生成插件。用户刷新订阅后即可加载更新后的脚本。
+F1 离线测试从 Git 固定提交读取原始 UTS 脚本，需要仓库包含 e288875 提交。

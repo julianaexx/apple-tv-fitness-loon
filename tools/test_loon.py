@@ -55,16 +55,35 @@ class LoonGenerationTests(unittest.TestCase):
         current = self.plugin.replace(generator.F1_RUNTIME_URL, generator.F1_BASELINE_URL)
         self.assertEqual(current.splitlines()[1:], baseline.splitlines()[1:])
 
-    def test_remote_runtime_is_referenced_by_all_f1_rules(self):
+    def test_candidate_only_replaces_the_f1_request_runtime(self):
+        candidate = self.outputs[generator.F1_CANDIDATE_PLUGIN]
+        self.assertEqual(candidate.count("script-path=" + generator.F1_BASELINE_URL + ","), 1)
+        self.assertEqual(candidate.count("script-path=" + generator.F1_CANDIDATE_URL + ","), 1)
+        self.assertEqual(candidate.replace(generator.F1_CANDIDATE_URL, generator.F1_BASELINE_URL).splitlines()[1:],
+                         self.plugin.splitlines()[1:])
+        runtime = self.outputs[generator.F1_CANDIDATE_RUNTIME]
+        for marker in ("registerUTS", "staticSource", "uts-api", "INSERT_CATALOG"):
+            self.assertNotIn(marker, runtime)
+        custom = "https://example.test/f1-candidate.js"
+        outputs, _ = generator.generate(None, custom)
+        response = next(line for line in outputs[generator.F1_CANDIDATE_PLUGIN].splitlines()
+                        if line.startswith("http-response "))
+        self.assertIn("script-path=" + generator.F1_BASELINE_URL + ",", response)
+        self.assertNotIn(custom, response)
+        with self.assertRaises(ValueError):
+            generator.generate(candidate_runtime_url=custom + "?key=secret")
+
+    def test_remote_runtime_only_changes_f1_requests(self):
         url = "https://example.test/releases/apple-f1-deepseek.js"
         outputs, _ = generator.generate(url)
         plugin = outputs[generator.F1_PLUGIN]
-        self.assertEqual(plugin.count(f"script-path={url},"), 2)
+        self.assertEqual(plugin.count(f"script-path={url},"), 1)
+        self.assertIn(f"script-path={generator.F1_BASELINE_URL},", plugin)
         self.assertNotIn(f"script-path={generator.F1_RUNTIME},", plugin)
         self.assertEqual(outputs[generator.F1_RUNTIME], self.outputs[generator.F1_RUNTIME])
         local_outputs, _ = generator.generate(None)
         self.assertEqual(local_outputs[generator.F1_PLUGIN].count(
-            f"script-path={generator.F1_RUNTIME},"), 2)
+            f"script-path={generator.F1_RUNTIME},"), 1)
         with self.assertRaises(ValueError):
             generator.generate(url + "?key=secret")
 

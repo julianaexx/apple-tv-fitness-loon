@@ -1,11 +1,29 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
-const runtime = new vm.Script(readFileSync(new URL('../scripts/apple-f1-deepseek-vod.js', import.meta.url), 'utf8'));
-const plugin = readFileSync(new URL('../loon/apple-video-subtitles-f1-deepseek.plugin', import.meta.url), 'utf8');
-const rules = plugin.split('\n').filter(line => /script-path=[^,]*apple-f1-deepseek-vod\.js,/.test(line))
-  .map(line => new RegExp(line.split(' ')[1]));
+const candidate = process.argv.includes('--candidate');
+const pluginName = candidate ? 'apple-video-subtitles-f1-candidate.plugin' : 'apple-video-subtitles-f1-deepseek.plugin';
+const plugin = readFileSync(new URL('../loon/' + pluginName, import.meta.url), 'utf8');
+const rules = plugin.split('\n').filter(line => /tag=(?:AppleTV\.Subtitles\.UTS|F1\.DeepSeek\.Subtitles),/.test(line))
+  .map(line => ({type: line.split(' ')[0], pattern: new RegExp(line.split(' ')[1]),
+    script: /script-path=([^,]+)/.exec(line)[1]}));
+const stableRevision = 'e288875183d24605a7f3a88e50ff69e35741dea3';
+const stableUrl = 'https://cdn.jsdelivr.net/gh/julianaexx/apple-tv-fitness-loon@' + stableRevision + '/scripts/apple-f1-deepseek-vod.js';
+const stableSource = execFileSync('git', ['show', stableRevision + ':scripts/apple-f1-deepseek-vod.js'],
+  {cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8'});
+assert.equal(readFileSync(new URL('../scripts/apple-f1-deepseek-vod.js', import.meta.url), 'utf8'), stableSource);
+const runtimes = new Map([[stableUrl, new vm.Script(stableSource)]]);
+if (candidate) {
+  const requestRule = rules.find(rule => rule.type === 'http-request');
+  const candidateSource = readFileSync(new URL('../scripts/apple-f1-deepseek-vod-candidate.js', import.meta.url), 'utf8');
+  assert.equal(rules.find(rule => rule.type === 'http-response').script, stableUrl);
+  assert.notEqual(requestRule.script, stableUrl);
+  assert.doesNotMatch(candidateSource, /registerUTS|staticSource|uts-api/);
+  runtimes.set(requestRule.script, new vm.Script(candidateSource));
+}
 const uts = 'https://uts-api.itunes.apple.com/uts/v3/sporting-events/example';
 const linear = 'https://linear.tv.apple.com/v1/hls/playlist.m3u8?referenceId=';
 const license = 'https://linear.tv.apple.com/v1/hls/streaming-key-delivery';
@@ -17,16 +35,19 @@ const store = new Map();
 const sources = new Map();
 let apiCalls = 0;
 
-function run(url, {body, key = 'sk-test-only', api = 'ok', delayedSource, requested = [], logs = [], elapsedByUrl = {}, reply,
+function run(url, {body, responseStatus = 200, key = 'sk-test-only', api = 'ok', delayedSource, requested = [], logs = [], elapsedByUrl = {}, reply,
   original = ['Box this lap.'], chinese = ['这圈进站。']} = {}) {
-  assert.ok(rules.some(rule => rule.test(url)), url);
+  const rule = rules.find(rule => rule.type === (body === undefined ? 'http-request' : 'http-response') && rule.pattern.test(url));
+  assert.ok(rule, url);
+  const runtime = runtimes.get(rule.script);
+  assert.ok(runtime, 'No offline fixture for pinned runtime ' + rule.script);
   const done = [], timers = new Map();
   let timerId = 0, late, elapsed = 0;
   const started = Date.now();
   runtime.runInNewContext({
     Uint8Array, console: {log: line => logs.push(line)}, Date: {now: () => started + elapsed},
     $request: {url, headers: {Cookie: 'mock-cookie', Authorization: 'mock-apple-token'}},
-    ...(body === undefined ? {} : {$response: {status: 200, body}}),
+    ...(body === undefined ? {} : {$response: {status: responseStatus, body}}),
     $argument: {deepseek_key: key}, $done: value => done.push(value),
     $persistentStore: {read: name => store.get(name), write(value, name) { store.set(name, value); return true; }},
     setTimeout(fn) { timers.set(++timerId, fn); return timerId; },
@@ -76,6 +97,17 @@ function run(url, {body, key = 'sk-test-only', api = 'ok', delayedSource, reques
 
 function entry(hlsUrl, title, airingType = 'OnDemand', leagueShortName = 'F1') {
   return {canonicalMetadata: {leagueShortName, title}, airingType, assets: {hlsUrl, fpsKeyServerUrl: license}};
+}
+
+for (const route of ['user/settings', 'shelves/player-tabs/uts.col.PlayerTabUpNext', 'view/home']) {
+  const target = 'https://uts-api.itunes.apple.com/uts/v3/' + route;
+  const requested = [], logs = [], before = apiCalls;
+  assert.deepEqual(run(target, {body: JSON.stringify({data: {settings: {}, items: []}}), requested, logs}), {});
+  assert.deepEqual(run(target, {body: '<html>Unavailable</html>', responseStatus: 503}), {});
+  assert.deepEqual(run(target, {body: '{broken-json'}), {});
+  assert.deepEqual(requested, []);
+  assert.equal(apiCalls, before, 'UTS page responses must never call the translation service');
+  assert.equal(logs.length, 0, 'the original UTS handler must remain in use');
 }
 
 const replay = 'https://play.itunes.apple.com/WebObjects/MZPlayLocal.woa/hls/subscription/playlist.m3u8';
@@ -303,7 +335,18 @@ expectNative({}, 'no-matching-english');
 sources.set(sportsMasterUrl, sportsFixture.replace(sportsDirectList, sportsDirectList.replace('vod-ak-aoc.tv.apple.com', 'example.test')));
 expectNative({}, 'subtitle-url');
 sources.set(sportsMasterUrl, sportsFixture.replace(sportsDirectList, sportsDirectList.replace('A1881726954', 'A1234')));
-expectNative({}, 'subtitle-id');
+if (!candidate) expectNative({}, 'subtitle-id');
+else {
+  const independent = run(vodBridge).response;
+  assert.equal(independent.status, 200);
+  const row = independent.body.split('\r\n').filter(line => line.includes('LANGUAGE="zh-Hans"'))[1];
+  const list = /URI="([^"]+)"/.exec(row)[1];
+  const donor = sportsDirectList.replace('A1881726954', 'A1234');
+  sources.set(donor, sportsPlaylist(nextSportsSegment));
+  assert.equal(run(list).response.status, 503, 'donor IDs must match every segment');
+  sources.set(donor, sportsPlaylist(nextSportsSegment.replace('A1881726954', 'A1234')));
+  assert.equal(run(list).response.status, 200);
+}
 // The recap metadata is captured, but the URL/ID combinations below are synthetic.
 const recapUrl = sportsMasterUrl.replace('1539618295','1539046002').replace('1881726954','6829576697');
 const recapEntry = entry(recapUrl, 'Mexico: Race');
@@ -330,7 +373,55 @@ sources.set(recapUrl, recapMaster.replace(trackList, trackList.replace('play-edg
 assert.equal(run(recapBridge).response.headers.Location, recapUrl);
 sources.set(recapUrl, recapMaster);
 const normalBridge = JSON.parse(run(uts, {body: JSON.stringify(recapEntry)}).body).assets.hlsUrl;
-assert.equal(run(normalBridge).response.headers.Location, recapUrl);
+if (!candidate) assert.equal(run(normalBridge).response.headers.Location, recapUrl);
+else {
+  const unmarked = run(normalBridge).response;
+  assert.equal(unmarked.status, 200, 'recap metadata must not decide whether a donor is usable');
+  assert.equal(unmarked.body.split('\r\n').filter(line => !line.includes('LANGUAGE="zh-Hans"')).join('\r\n'), recapMaster);
+  const sample = 'WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:900000,LOCAL:00:00:00.000\n\n'
+    + '00:00:01.000 --> 00:00:03.000 line:85%\nBox this lap.\n\n';
+  sources.set(sportsSegment, sample);
+  sources.set(nextSportsSegment, sample);
+  for (const row of unmarked.body.split('\r\n').filter(line => line.includes('LANGUAGE="zh-Hans"'))) {
+    const list = /URI="([^"]+)"/.exec(row)[1];
+    const response = run(list).response;
+    assert.equal(response.status, 200);
+    const segment = response.body.split('\n').find(line => line.startsWith('https://'));
+    assert.equal(run(segment).response.body, sample.replace('Box this lap.', '这圈进站。'));
+  }
+  for (const query of ['mainAssetAdamId=987654', 'mainAssetAdamId=987654&p=1539618295', 'a=1881726954', 't=opaque%2Btoken%3D', '']) {
+    const wrapper = sportsSubList.replace(/\?.*$/, query ? '?' + query : '');
+    sources.set(recapUrl, recapMaster.replace(trackList, wrapper));
+    const requested = [], logs = [];
+    const result = run(normalBridge, {requested, logs}).response;
+    assert.equal(result.status, 200, query);
+    assert.deepEqual(requested.map(request => request.url), [recapUrl], 'master must not wait for the subtitle playlist');
+    assert.ok(logs.some(line => line.includes('未提供完整资源 ID')));
+    assert.ok(logs.every(line => !/(?:https?:\/\/|opaque%2|mock%2|sk-test|Authorization|Cookie)/.test(line)));
+    const row = result.body.split('\r\n').find(line => line.includes('LANGUAGE="zh-Hans"'));
+    const list = /URI="([^"]+)"/.exec(row)[1];
+    sources.set(wrapper, sportsPlaylist(sportsSegment.replace('hls.itunes.apple.com', 'example.test')));
+    assert.equal(run(list).response.status, 503);
+    sources.set(wrapper, sportsPlaylist(sportsSegment.replace('_en_', '_fr_')));
+    assert.equal(run(list).response.status, 503);
+    sources.set(wrapper, sportsPlaylist(sportsSegment).replace('#EXT-X-ENDLIST',
+      '#EXTINF:6,\n' + nextSportsSegment.replace('A1881726954', 'A1234') + '\n#EXT-X-ENDLIST'));
+    assert.equal(run(list).response.status, 503, 'a later segment must match the inferred first segment identity');
+    sources.set(wrapper, sportsPlaylist(sportsSegment));
+    const subtitleReads = [], identityLogs = [];
+    const ready = run(list, {requested: subtitleReads, logs: identityLogs}).response;
+    assert.equal(ready.status, 200);
+    assert.deepEqual(subtitleReads.map(request => request.url), [wrapper]);
+    assert.ok(identityLogs.some(line => line.includes('已从英文字幕分片确认字幕资源 ID')));
+    const segment = ready.body.split('\n').find(line => line.startsWith('https://'));
+    const before = apiCalls;
+    assert.equal(run(segment).response.body, sample.replace('Box this lap.', '这圈进站。'));
+    assert.equal(run(segment).response.body, sample.replace('Box this lap.', '这圈进站。'));
+    assert.ok(apiCalls - before <= 1, 'repeated cues must use the translation cache');
+    assert.equal(run(list, {requested: subtitleReads}).response.body, ready.body);
+    assert.equal(subtitleReads.length, 1);
+  }
+}
 sources.set(sportsMasterUrl, sportsFixture.replace('\r\n', '\r\n#EXT-X-DEFINE:NAME="signed",VALUE="mock%2Bsecret"\r\n'));
 expectNative({}, 'hls-variables');
 sources.set(sportsMasterUrl, '\ufeff' + sportsFixture);
@@ -376,4 +467,4 @@ const continuation = decoder.decode({origin: 6, duration: 3, frames: [
   {time: 1, pairs: [[20, 45], chars('G', 'O')]},
 ]}, rolling.state);
 assert.deepEqual(Array.from(continuation.cues, cue => [cue.text, cue.start, cue.end]), [['PUSH', 0, 1], ['GO', 1, 3]]);
-console.log('F1 DeepSeek: routing, static priority, WebVTT, CC1 extraction, cache and failure fallback passed.');
+console.log('F1 DeepSeek ' + (candidate ? 'candidate' : 'baseline') + ': pinned-rule dispatch, UTS pass-through, routing, WebVTT, CC1, cache and fallback passed.');
