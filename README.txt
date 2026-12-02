@@ -15,18 +15,9 @@ https://raw.githubusercontent.com/julianaexx/apple-tv-fitness-loon/main/loon/app
 如果 Apple TV 内容无法加载，请先关闭此插件，重新打开 Apple TV 确认恢复加载。
 主订阅后续更新的设备播放效果仍需实际验证。
 
-F1 4.13 候选版
-https://raw.githubusercontent.com/julianaexx/apple-tv-fitness-loon/main/loon/apple-video-subtitles-f1-candidate.plugin
-UTS 响应处理固定使用原始 v4.8，仅 F1 字幕桥接请求使用候选脚本。
-支持从 Apple 主列表和字幕子列表确定独立的英文字幕资源 ID。
-首次在 iPhone 或 iPad 中测试时，请只启用候选版并填写 DeepSeek Key。
-依次检查首页、影片详情、普通影片、完整 F1 回放和原先出错的正赛 30 分钟精简版。
-候选版尚待设备播放验证，主订阅继续引用原始 v4.8。
-
-此前用户确认可用的 v4.8 回退测试版
-https://raw.githubusercontent.com/julianaexx/apple-tv-fitness-loon/main/loon/apple-video-subtitles-f1-vod-test.plugin
-使用同一份原始 v4.8 运行脚本，固定在本项目的首个提交。
-两份 F1 插件请任选一份启用，并在当前启用插件中填写 DeepSeek Key。
+F1 和 Apple TV 统一使用本文开头的主订阅，后续修复与回退均通过同一个链接更新。
+之前添加过其他 F1 插件时，请关闭其他插件，并在主订阅参数中填写 DeepSeek Key。
+开发中的请求脚本通过本地测试验证，设备播放验证完成后更新主订阅。
 有可用英文字幕的排位、练习、冲刺、冲刺排位和 30 分钟精简回放可由 DeepSeek 翻译。
 电影和现成 F1 字幕来自 rexchen1803/apple-video-subtitles 的 v261201a 固定资源。
 https://github.com/rexchen1803/apple-video-subtitles

@@ -14,13 +14,11 @@ SOURCE = ROOT / "upstream/apple-video-subtitles.sgmodule"
 CATALOG = ROOT / "upstream/catalog.json"
 F1_RUNTIME = "apple-f1-deepseek-vod.js"
 F1_PLUGIN = "apple-video-subtitles-f1-deepseek.plugin"
-F1_BASELINE_PLUGIN = "apple-video-subtitles-f1-vod-test.plugin"
 F1_BASELINE_URL = (
     "https://cdn.jsdelivr.net/gh/julianaexx/apple-tv-fitness-loon@"
     "e288875183d24605a7f3a88e50ff69e35741dea3/scripts/" + F1_RUNTIME
 )
 F1_RUNTIME_URL = F1_BASELINE_URL
-F1_CANDIDATE_PLUGIN = "apple-video-subtitles-f1-candidate.plugin"
 F1_CANDIDATE_RUNTIME = "apple-f1-deepseek-vod-candidate.js"
 F1_CANDIDATE_URL = (
     "https://cdn.jsdelivr.net/gh/julianaexx/apple-tv-fitness-loon@"
@@ -144,8 +142,7 @@ def validate_runtime_url(value: str) -> str:
     return value
 
 
-def generate(runtime_url: str | None = F1_RUNTIME_URL,
-             candidate_runtime_url: str = F1_CANDIDATE_URL) -> tuple[dict[str, str], int]:
+def generate(runtime_url: str | None = F1_RUNTIME_URL) -> tuple[dict[str, str], int]:
     script_path = F1_RUNTIME
     setup = "请先导入本地脚本 " + F1_RUNTIME
     if runtime_url is not None:
@@ -193,23 +190,9 @@ def generate(runtime_url: str | None = F1_RUNTIME_URL,
         )
     lines.extend(["", "[MITM]", "hostname = " + ", ".join(dict.fromkeys(hosts)), ""])
     plugin = "\n".join(lines)
-    baseline = plugin.replace(
-        "（F1 DeepSeek）", "（F1 DeepSeek 4.8 回退测试版）"
-    ).replace("script-path=" + script_path + ",", "script-path=" + F1_BASELINE_URL + ",")
-    candidate_url = validate_runtime_url(candidate_runtime_url)
-    candidate_lines = []
-    for line in lines:
-        if line.startswith("#!name="):
-            line = line.replace("（F1 DeepSeek）", "（F1 DeepSeek 4.13 候选版）")
-        elif line.startswith("http-response "):
-            line = line.replace("script-path=" + script_path + ",", "script-path=" + F1_BASELINE_URL + ",")
-        elif "tag=F1.DeepSeek.Subtitles," in line:
-            line = line.replace("script-path=" + script_path + ",", "script-path=" + candidate_url + ",")
-        candidate_lines.append(line)
     candidate_runtime = decoder + "\n" + (ROOT / "tools/f1_deepseek_candidate.js").read_text(encoding="utf-8")
     return {
-        F1_PLUGIN: plugin, F1_RUNTIME: runtime, F1_BASELINE_PLUGIN: baseline,
-        F1_CANDIDATE_PLUGIN: "\n".join(candidate_lines), F1_CANDIDATE_RUNTIME: candidate_runtime,
+        F1_PLUGIN: plugin, F1_RUNTIME: runtime, F1_CANDIDATE_RUNTIME: candidate_runtime,
     }, len(request_rules)
 
 
@@ -217,15 +200,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="verify generated files without writing")
     parser.add_argument("--output-dir", type=Path, default=ROOT, help="root for generated loon/ and scripts/ files")
-    parser.add_argument("--candidate-runtime-url", default=F1_CANDIDATE_URL,
-                        help="fixed URL for the request-only candidate runtime")
     runtime = parser.add_mutually_exclusive_group()
     runtime.add_argument("--runtime-url", default=F1_RUNTIME_URL, help="HTTPS URL for F1 requests; UTS stays pinned to 4.8")
     runtime.add_argument("--local-runtime", dest="runtime_url", action="store_const", const=None,
                          help="reference a locally installed F1 runtime")
     args = parser.parse_args()
     try:
-        outputs, count = generate(args.runtime_url, args.candidate_runtime_url)
+        outputs, count = generate(args.runtime_url)
         stale = []
         for name, text in outputs.items():
             target = args.output_dir / ("loon" if name.endswith(".plugin") else "scripts") / name

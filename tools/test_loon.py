@@ -49,14 +49,11 @@ class LoonGenerationTests(unittest.TestCase):
     def test_generation_is_deterministic(self):
         self.assertEqual(self.outputs, generator.generate()[0])
 
-    def test_baseline_preserves_rules_and_arguments(self):
-        baseline = self.outputs[generator.F1_BASELINE_PLUGIN]
-        self.assertEqual(baseline.count("script-path=" + generator.F1_BASELINE_URL + ","), 2)
-        current = self.plugin.replace(generator.F1_RUNTIME_URL, generator.F1_BASELINE_URL)
-        self.assertEqual(current.splitlines()[1:], baseline.splitlines()[1:])
+    def test_only_one_f1_subscription_is_generated(self):
+        self.assertEqual([name for name in self.outputs if name.endswith(".plugin")], [generator.F1_PLUGIN])
 
     def test_candidate_only_replaces_the_f1_request_runtime(self):
-        candidate = self.outputs[generator.F1_CANDIDATE_PLUGIN]
+        candidate = generator.generate(generator.F1_CANDIDATE_URL)[0][generator.F1_PLUGIN]
         self.assertEqual(candidate.count("script-path=" + generator.F1_BASELINE_URL + ","), 1)
         self.assertEqual(candidate.count("script-path=" + generator.F1_CANDIDATE_URL + ","), 1)
         self.assertEqual(candidate.replace(generator.F1_CANDIDATE_URL, generator.F1_BASELINE_URL).splitlines()[1:],
@@ -65,13 +62,13 @@ class LoonGenerationTests(unittest.TestCase):
         for marker in ("registerUTS", "staticSource", "uts-api", "INSERT_CATALOG"):
             self.assertNotIn(marker, runtime)
         custom = "https://example.test/f1-candidate.js"
-        outputs, _ = generator.generate(None, custom)
-        response = next(line for line in outputs[generator.F1_CANDIDATE_PLUGIN].splitlines()
+        outputs, _ = generator.generate(custom)
+        response = next(line for line in outputs[generator.F1_PLUGIN].splitlines()
                         if line.startswith("http-response "))
         self.assertIn("script-path=" + generator.F1_BASELINE_URL + ",", response)
         self.assertNotIn(custom, response)
         with self.assertRaises(ValueError):
-            generator.generate(candidate_runtime_url=custom + "?key=secret")
+            generator.generate(custom + "?key=secret")
 
     def test_remote_runtime_only_changes_f1_requests(self):
         url = "https://example.test/releases/apple-f1-deepseek.js"

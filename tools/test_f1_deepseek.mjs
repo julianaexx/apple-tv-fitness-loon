@@ -5,8 +5,10 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 const candidate = process.argv.includes('--candidate');
-const pluginName = candidate ? 'apple-video-subtitles-f1-candidate.plugin' : 'apple-video-subtitles-f1-deepseek.plugin';
-const plugin = readFileSync(new URL('../loon/' + pluginName, import.meta.url), 'utf8');
+const root = fileURLToPath(new URL('../', import.meta.url));
+const plugin = candidate ? execFileSync('python', ['-c',
+  'import sys; sys.path.insert(0, "tools"); import generate_loon as g; print(g.generate(g.F1_CANDIDATE_URL)[0][g.F1_PLUGIN], end="")'],
+  {cwd: root, encoding: 'utf8'}) : readFileSync(new URL('../loon/apple-video-subtitles-f1-deepseek.plugin', import.meta.url), 'utf8');
 const rules = plugin.split('\n').filter(line => /tag=(?:AppleTV\.Subtitles\.UTS|F1\.DeepSeek\.Subtitles),/.test(line))
   .map(line => ({type: line.split(' ')[0], pattern: new RegExp(line.split(' ')[1]),
     script: /script-path=([^,]+)/.exec(line)[1]}));
