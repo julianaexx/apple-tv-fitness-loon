@@ -21,13 +21,13 @@ F1_BASELINE_URL = (
 F1_CANDIDATE_RUNTIME = "apple-f1-deepseek-vod-candidate.js"
 F1_CANDIDATE_URL = (
     "https://cdn.jsdelivr.net/gh/julianaexx/apple-tv-fitness-loon@"
-    "8de18fba5ae600a458aac6a34c930538eb9e4955/scripts/" + F1_CANDIDATE_RUNTIME
+    "91a066944f8a26065a36f2016cf7666ff2dde909/scripts/" + F1_CANDIDATE_RUNTIME
 )
 F1_RUNTIME_URL = F1_CANDIDATE_URL
 UTS_RUNTIME = "apple-tv-subtitle-entry.js"
 UTS_RUNTIME_URL = (
     "https://cdn.jsdelivr.net/gh/julianaexx/apple-tv-fitness-loon@"
-    "c4e0359dc1ec6e5bfeb57e2c37758c706e2841bc/scripts/" + UTS_RUNTIME
+    "91a066944f8a26065a36f2016cf7666ff2dde909/scripts/" + UTS_RUNTIME
 )
 UTS_PATTERN = r"^https:\/\/uts-api\.itunes\.apple\.com\/uts\/(?:v1|v2|v3)\/(?:sporting-events|movies)\/"
 UTS_TAG = "AppleTV.Movie.SafeBridgeFull.UTS.response"
@@ -191,7 +191,7 @@ def generate(runtime_url: str | None = F1_RUNTIME_URL) -> tuple[dict[str, str], 
         "[Script]",
         f"http-response {UTS_PATTERN} script-path={UTS_RUNTIME_URL},"
         f"requires-body=true,max-size={response.options['max-size']},timeout=2,tag=AppleTV.Subtitles.UTS{args}",
-        r"http-request ^https:\/\/hls-amt\.itunes\.apple\.com\/__loon_f1_cc\/v4\/[a-f0-9]{1,8}\/(?:master\.m3u8|index\.m3u8|seg-\d{1,5}\.vtt)$ "
+        r"http-request ^https:\/\/hls-amt\.itunes\.apple\.com\/__loon_f1_cc\/v4\/[a-f0-9]{1,8}\/(?:master\.m3u8(?:\?src=[A-Za-z0-9_.!~*'()%-]{1,12288})?|index\.m3u8|seg-\d{1,5}\.vtt)$ "
         f"script-path={script_path},timeout=20,tag=F1.DeepSeek.Subtitles{args}",
     ]
     for rule in request_rules:

@@ -380,6 +380,23 @@ sources.set(recapUrl, recapMaster);
 sources.set(trackList, sportsPlaylist(sportsSegment));
 sources.set(sportsDirectList, sportsPlaylist(nextSportsSegment));
 const recapLogs = [];
+if (candidate) {
+  const [legacyBridge, encodedSource] = recapBridge.split('?src=');
+  assert.equal(decodeURIComponent(encodedSource), recapUrl, 'the original signed source must survive exactly');
+  const key = 'f1cc-v4-event-' + new URL(legacyBridge).pathname.split('/')[3];
+  store.delete(key);
+  assert.equal(run(legacyBridge).response.status, 404);
+  assert.equal(run(recapBridge, {delayedSource: recapUrl}).response.headers.Location, recapUrl);
+  assert.equal(run(recapBridge, {key: ''}).response.headers.Location, recapUrl);
+  for (const tampered of [recapUrl.replace('itunes.apple.com', 'example.test'), recapUrl + '&a=42']) {
+    const requests = [];
+    assert.equal(run(legacyBridge + '?src=' + encodeURIComponent(tampered), {requested: requests}).response.status, 404);
+    assert.deepEqual(requests, []);
+  }
+  store.set(key, JSON.stringify({source: recapUrl, condensed: true, at: Date.now()}));
+  assert.equal(run(legacyBridge).response.status, 200, 'previously rewritten URLs must still work with stored entries');
+  store.delete(key);
+}
 const recapResult = run(recapBridge, {logs: recapLogs}).response;
 assert.equal(recapResult.status, 200);
 assert.ok(recapLogs.some(line => line.includes('独立英文字幕资源')));
