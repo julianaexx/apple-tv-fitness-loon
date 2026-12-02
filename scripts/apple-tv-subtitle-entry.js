@@ -69,8 +69,13 @@
           const id=identity(source);
           if(id){
             const token=hash(condensed?'condensed:'+source:source);
-            if(write('event-'+token,{identity:id,source,condensed:!!condensed,at:Date.now()})){
-              node[key]=resource(token,'master.m3u8');changed++;
+            const master=resource(token,'master.m3u8');
+            const encodedSource=vodPlayback.test(source)&&source.length<=4096?encodeURIComponent(source):null;
+            if(encodedSource&&encodedSource.length<=12288){
+              node[key]=master+'?src='+encodedSource;
+              changed++;
+            }else if(write('event-'+token,{identity:id,source,condensed:!!condensed,at:Date.now()})){
+              node[key]=master;changed++;
             }
           }
         }

@@ -173,7 +173,7 @@ const F1Captions = (function () {
 
 // Apple TV subtitle routing and on-demand F1 commentary translation for Loon.
 (function () {
-  const VERSION='4.13', PREFIX='https://hls-amt.itunes.apple.com/__loon_f1_cc/v4/';
+  const VERSION='4.14', PREFIX='https://hls-amt.itunes.apple.com/__loon_f1_cc/v4/';
   const STORAGE_PREFIX='f1cc-v4-';
   const MASTER_TIMEOUT=4000, VOD_LIST_TIMEOUT=6000;
   const args=typeof $argument==='object' && $argument ? $argument : {};
@@ -289,6 +289,15 @@ const F1Captions = (function () {
     return origin+'/'+segments.join('/')+(query||'');
   }
   function redirect(target){finish({response:{status:302,headers:{Location:target,'Cache-Control':'no-store'},body:''}});}
+  function masterRecord(token,encodedSource){
+    if(!encodedSource)return read('event-'+token);
+    let source;
+    try{source=decodeURIComponent(encodedSource);}catch(_){return null;}
+    if(source.length>4096||!vodPlayback.test(source)||!vodIdentity(source))return null;
+    const condensed=hash('condensed:'+source)===token;
+    if(!condensed&&hash(source)!==token)return null;
+    return {source,condensed,at:Date.now()};
+  }
   function fetchSource(target,binary,callback,fallback,ms,vodStage){
     const allowed=masterSource(target)||native(target)||webSubtitle(target,'list')||webSubtitle(target,'segment')
       ||vodStage==='list'&&(vodStream.test(target)||sportsCaption.test(target))
@@ -717,20 +726,22 @@ const F1Captions = (function () {
     }
     pump();
   }
+  let masterFallback=null;
   try{
     const source=$request.url;
     if(typeof $response!=='undefined'){finish({});return;}
-    const path=/^https:\/\/hls-amt\.itunes\.apple\.com\/__loon_f1_cc\/v4\/([a-f0-9]{1,8})\/(master\.m3u8|index\.m3u8|seg-(\d{1,5})\.vtt)$/.exec(source);
+    const path=/^https:\/\/hls-amt\.itunes\.apple\.com\/__loon_f1_cc\/v4\/([a-f0-9]{1,8})\/(?:(master\.m3u8)(?:\?src=([A-Za-z0-9_.!~*'()%-]{1,12288}))?|(index\.m3u8)|seg-(\d{1,5})\.vtt)$/.exec(source);
     if(!path){send('Not found','text/plain',404);return;}
-    const [,token,kind,index]=path;
-    if(kind==='master.m3u8'){
+    const [,token,masterPath,encodedSource,listPath,index]=path;
+    if(masterPath){
       log('播放主列表入口已执行');
-      const record=read('event-'+token);
+      const record=masterRecord(token,encodedSource);
       if(!record||!masterSource(record.source)){log('播放入口缓存缺失或原播放地址不支持');send('Not found','text/plain',404);return;}
       if(!hasKey){log('DeepSeek 密钥未配置或格式不正确，返回原播放');redirect(record.source);return;}
       if(Date.now()-record.at>lifetime){log('播放入口缓存已过期，返回原播放');redirect(record.source);return;}
       const isVOD=vodPlayback.test(record.source);
       const fallback=()=>{notifyFallback();redirect(record.source);};
+      masterFallback=fallback;
       fetchSource(record.source,false,body=>{
         if(isVOD){serveVODMaster(body,record.source,record.condensed,fallback);return;}
         const output=master(body,record.source);
@@ -739,7 +750,7 @@ const F1Captions = (function () {
       return;
     }
     const playlist=read('playlist-'+token);
-    if(kind==='index.m3u8'){
+    if(listPath){
       const registered=read('registry-'+token);
       if(!registered){send('Not found','text/plain',404);return;}
       const fallback=()=>send('Subtitle playlist unavailable','text/plain',503);
@@ -784,6 +795,8 @@ const F1Captions = (function () {
     }else fallback();
   }catch(error){
     log('字幕格式暂不支持');
-    if(typeof $response!=='undefined')finish({});else send(emptyVTT,'text/vtt; charset=utf-8');
+    if(masterFallback)masterFallback();
+    else if(typeof $response!=='undefined')finish({});
+    else send(emptyVTT,'text/vtt; charset=utf-8');
   }
 })();
